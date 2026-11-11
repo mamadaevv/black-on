@@ -522,9 +522,7 @@ if sys.platform == "win32":
         LOG.warning("dxva2 init failed: %r", e)
 
     _hwnds = []
-    _hint_active = True
     _hook_id = None
-    _hint_text = "any key - exit  |  taskbar button - exit  |  cursor hidden"
     _monitors = []          # [(rcMonitor, rcWork, is_primary), ...]
     _escape_band = False    # есть ли свободная от оверлеев полоса (панель задач)
 
@@ -641,32 +639,13 @@ if sys.platform == "win32":
         return user32.LoadIconW(None, IDI_APPLICATION) or 0
 
     def _wndproc(hwnd, msg, wparam, lparam):
-        global _hint_active
         if msg == WM_PAINT:
             # Background (black) is erased by DefWindowProc via the class brush.
             ps = PAINTSTRUCT()
             hdc = user32.BeginPaint(hwnd, ctypes.byref(ps))
-            if _hint_active:
-                gdi32.SetTextColor(hdc, 0xFFFFFF)
-                gdi32.SetBkMode(hdc, TRANSPARENT)
-                font = gdi32.GetStockObject(DEFAULT_GUI_FONT)
-                old = gdi32.SelectObject(hdc, font)
-                buf = ctypes.create_unicode_buffer(_hint_text)
-                user32.DrawTextW(
-                    hdc, buf, -1, ctypes.byref(ps.rcPaint),
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                )
-                if old:
-                    gdi32.SelectObject(hdc, old)
             user32.EndPaint(hwnd, ctypes.byref(ps))
             return 0
         if msg == WM_TIMER:
-            if wparam == 1:
-                _hint_active = False
-                user32.KillTimer(hwnd, 1)
-                for h in _hwnds:
-                    user32.InvalidateRect(h, None, True)
-                return 0
             if wparam == 2 and _hwnds and hwnd == _hwnds[0]:
                 # держим фокус на первом (видимом в панели задач) окне: тогда
                 # клик по кнопке = «свернуть» = выход, а не просто активация
@@ -802,7 +781,6 @@ if sys.platform == "win32":
             user32.ShowWindow(hwnd, 5)  # SW_SHOW
             user32.UpdateWindow(hwnd)
             user32.SetWindowPos(hwnd, HWND_TOPMOST, left, top, w, h, SWP_SHOWWINDOW)
-            user32.SetTimer(hwnd, 1, 1000, None)
             _hwnds.append(hwnd)
         LOG.info("created %d overlay window(s)", len(_hwnds))
 
