@@ -23,7 +23,6 @@ import os
 import sys
 import tempfile
 import threading
-import time
 
 import screen_brightness_control as sbc
 
@@ -35,9 +34,6 @@ LOG = logging.getLogger("black_screen_dim")
 # Флаг --keep-taskbar оставляет незакрашенной полосу панели задач (тогда там
 # видны кнопка программы и трей, и мышь в этой полосе не блокируется).
 KEEP_TASKBAR = "--keep-taskbar" in sys.argv[1:]
-
-# Через сколько секунд без движения мыши снова прятать курсор.
-CURSOR_IDLE_SEC = 2.0
 
 
 # --------------------------------------------------------------------------
@@ -314,7 +310,22 @@ if sys.platform == "win32":
     PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
     WM_SIZE = 0x0005
     WM_SYSCOMMAND = 0x0112
+    WM_LBUTTONDOWN = 0x0201
     WM_LBUTTONUP = 0x0202
+    WM_LBUTTONDBLCLK = 0x0203
+    WM_RBUTTONDOWN = 0x0204
+    WM_RBUTTONUP = 0x0205
+    WM_RBUTTONDBLCLK = 0x0206
+    WM_MBUTTONDOWN = 0x0207
+    WM_MBUTTONUP = 0x0208
+    WM_MBUTTONDBLCLK = 0x0209
+    WM_XBUTTONDOWN = 0x020B
+    WM_XBUTTONUP = 0x020C
+    WM_XBUTTONDBLCLK = 0x020D
+    WM_MOUSEWHEEL = 0x020A
+    WM_MOUSEHWHEEL = 0x020E
+    WM_MOUSEMOVE = 0x0200
+    WM_NCMOUSEMOVE = 0x00A1
     WM_CONTEXTMENU = 0x007B
     WM_COMMAND = 0x0111
     SC_MINIMIZE = 0xF020
@@ -391,7 +402,7 @@ if sys.platform == "win32":
             ("dwFlags", wt.DWORD),
         ]
 
-
+    class MSLLHOOKSTRUCT(ctypes.Structure):
         _fields_ = [
             ("pt", wt.POINT),
             ("mouseData", wt.DWORD),
@@ -513,12 +524,10 @@ if sys.platform == "win32":
     _hwnds = []
     _hint_active = True
     _hook_id = None
-    _hint_text = "ESC or Alt+F4 - exit  |  taskbar button - exit  |  input locked"
+    _hint_text = "any key or mouse click - exit  |  taskbar button - exit"
     _monitors = []          # [(rcMonitor, rcWork, is_primary), ...]
     _escape_band = False    # есть ли свободная от оверлеев полоса (панель задач)
-    _cursor_shown = True
-    _last_mouse_move = 0.0   # время последнего настоящего движения мыши
-    _alt_down = False       # сами отслеживаем Alt (для Alt+F4)
+
 
     def enum_monitor_rects():
         """Возвращает [(rcMonitor, rcWork, is_primary), ...] в device-координатах.
@@ -589,24 +598,8 @@ if sys.platform == "win32":
             return True
         return _escape_band and _in_free_band(x, y)
 
-    def _set_cursor(shown):
-        global _cursor_shown
-        if shown == _cursor_shown:
-            return
-        try:
-            ret = user32.ShowCursor(bool(shown))
-            _cursor_shown = shown
-            LOG.info("_set_cursor(%s) -> ShowCursor returned %d", shown, ret)
-        except Exception as e:
-            LOG.warning("_set_cursor error: %r", e)
-
-    def _cursor_idle_check():
-        """Курсор виден, пока мышь двигают; прячем через CURSOR_IDLE_SEC простоя.
-        Вызывается из таймера в основном потоке (ShowCursor — счётчик процесса)."""
-        if not _cursor_shown:
-            return
-        if time.time() - _last_mouse_move >= CURSOR_IDLE_SEC:
-            _set_cursor(False)
+    # Курсор больше не прячется — он всегда виден поверх чёрного экрана.
+    # _set_cursor/_cursor_idle_check удалены (проблема с балансом ShowCursor).
 
     # ------------------------------------------------------------------
     # Иконка
@@ -673,7 +666,6 @@ if sys.platform == "win32":
                     user32.InvalidateRect(h, None, True)
                 return 0
             if wparam == 2 and _hwnds and hwnd == _hwnds[0]:
-                _cursor_idle_check()
                 # держим фокус на первом (видимом в панели задач) окне: тогда
                 # клик по кнопке = «свернуть» = выход, а не просто активация
                 if not _foreground_is_menu():
@@ -694,7 +686,6 @@ if sys.platform == "win32":
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
     def _low_level_keyboard_proc(nCode, wParam, lParam):
-        global _alt_down
         if nCode >= 0:
             kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
             # Любая нажатая клавиша (или отпускание) = немедленный выход из режима
@@ -709,29 +700,22 @@ if sys.platform == "win32":
     _mouse_hook_id = None
 
     def _low_level_mouse_proc(nCode, wParam, lParam):
-        global _last_mouse_move
         if nCode >= 0:
             ms = ctypes.cast(lParam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
-            # allow only our own idle-keepalive nudge (tagged dwExtraInfo);
-            # block every real mouse event (moves, clicks, wheel)
             if int(ms.dwExtraInfo) == MOUSE_NUDGE_TAG:
                 return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
-            # «полоса спасения» — панель задач и трей: ввод пропускаем, курсор
-            # делаем видимым, чтобы можно было экстренно завершить программу
+            # «полоса спасения» — панель задач и трей: ввод пропускаем.
             if _input_allowed(ms.pt.x, ms.pt.y):
-                _set_cursor(True)
                 return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
-            # движение мыши: сбрасываем таймер простоя и показываем курсор;
-            # само движение чёрный экран не убирает.
+            # движение мыши: само движение чёрный экран не убирает — блокируем.
             if wParam in (WM_MOUSEMOVE, WM_NCMOUSEMOVE):
-                _last_mouse_move = time.time()
-                _set_cursor(True)
-                return 1  # движение блокируем, но чёрный экран не снимаем
+                return 1
             # клик мыши = немедленный выход (любая кнопка или колесо)
-            if wParam in (WM_LBUTTONDOWN, WM_LBUTTONDBLCLK, WM_RBUTTONDOWN,
-                          WM_MBUTTONDOWN, WM_XBUTTONDOWN, WM_MOUSEWHEEL,
-                          WM_MOUSEHWHEEL):
-                LOG.info("mouse click -> exit")
+            if wParam in (WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK,
+                          WM_RBUTTONDOWN, WM_RBUTTONUP, WM_RBUTTONDBLCLK,
+                          WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MBUTTONDBLCLK,
+                          WM_XBUTTONDOWN, WM_XBUTTONUP, WM_XBUTTONDBLCLK,
+                          WM_MOUSEWHEEL, WM_MOUSEHWHEEL):
                 user32.PostQuitMessage(0)
                 return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
             return 1  # всё остальное блокируем
@@ -832,8 +816,6 @@ if sys.platform == "win32":
             _hwnds.append(hwnd)
         LOG.info("created %d overlay window(s)", len(_hwnds))
 
-        # hide cursor (хук вернёт его в полосе панели задач)
-        _set_cursor(False)
         # global ESC hook (also blocks all other keyboard input)
         kb_proc = HOOKPROC(_low_level_keyboard_proc)
         _hook_id = user32.SetWindowsHookExW(WH_KEYBOARD_LL, kb_proc, hinst, 0)
@@ -883,7 +865,8 @@ if sys.platform == "win32":
         kernel32.SetThreadExecutionState(ES_CONTINUOUS)  # allow display sleep again
         for h in _hwnds:
             user32.DestroyWindow(h)
-        _set_cursor(True)
+        # корректно завершаем логирование, чтобы записать последние записи
+        logging.shutdown()
 
 
 def _dim_and_save(bc):
