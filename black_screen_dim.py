@@ -707,18 +707,10 @@ if sys.platform == "win32":
             # «полоса спасения» — панель задач и трей: ввод пропускаем.
             if _input_allowed(ms.pt.x, ms.pt.y):
                 return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
-            # движение мыши: само движение чёрный экран не убирает — блокируем.
+            # движение мыши: блокируем, чёрный экран не убирает.
             if wParam in (WM_MOUSEMOVE, WM_NCMOUSEMOVE):
                 return 1
-            # клик мыши = немедленный выход (любая кнопка или колесо)
-            if wParam in (WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK,
-                          WM_RBUTTONDOWN, WM_RBUTTONUP, WM_RBUTTONDBLCLK,
-                          WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MBUTTONDBLCLK,
-                          WM_XBUTTONDOWN, WM_XBUTTONUP, WM_XBUTTONDBLCLK,
-                          WM_MOUSEWHEEL, WM_MOUSEHWHEEL):
-                user32.PostQuitMessage(0)
-                return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
-            return 1  # всё остальное блокируем
+            return 1  # всё остальное блокируем (клик мышью тоже не выход)
 
     def run_overlay():
         global _hwnds, _hook_id, _mouse_hook_id, _monitors, _escape_band
