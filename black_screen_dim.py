@@ -524,9 +524,10 @@ if sys.platform == "win32":
     _hwnds = []
     _hint_active = True
     _hook_id = None
-    _hint_text = "any key or mouse click - exit  |  taskbar button - exit"
+    _hint_text = "any key - exit  |  taskbar button - exit  |  cursor hidden"
     _monitors = []          # [(rcMonitor, rcWork, is_primary), ...]
     _escape_band = False    # есть ли свободная от оверлеев полоса (панель задач)
+
 
 
     def enum_monitor_rects():
@@ -598,8 +599,9 @@ if sys.platform == "win32":
             return True
         return _escape_band and _in_free_band(x, y)
 
-    # Курсор больше не прячется — он всегда виден поверх чёрного экрана.
-    # _set_cursor/_cursor_idle_check удалены (проблема с балансом ShowCursor).
+    # Курсор всегда скрыт во время работы программы (просто ShowCursor(False) при запуске).
+
+
 
     # ------------------------------------------------------------------
     # Иконка
@@ -702,12 +704,10 @@ if sys.platform == "win32":
     def _low_level_mouse_proc(nCode, wParam, lParam):
         if nCode >= 0:
             ms = ctypes.cast(lParam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
-            if int(ms.dwExtraInfo) == MOUSE_NUDGE_TAG:
+            extra = ms.dwExtraInfo.value if ms.dwExtraInfo is not None else 0
+            if int(extra) == MOUSE_NUDGE_TAG:
                 return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
-            # «полоса спасения» — панель задач и трей: ввод пропускаем.
-            if _input_allowed(ms.pt.x, ms.pt.y):
-                return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
-            # движение мыши: блокируем, чёрный экран не убирает.
+            # движение мыши: просто блокируем, курсор не показываем
             if wParam in (WM_MOUSEMOVE, WM_NCMOUSEMOVE):
                 return 1
             return 1  # всё остальное блокируем (клик мышью тоже не выход)
@@ -803,8 +803,6 @@ if sys.platform == "win32":
             user32.UpdateWindow(hwnd)
             user32.SetWindowPos(hwnd, HWND_TOPMOST, left, top, w, h, SWP_SHOWWINDOW)
             user32.SetTimer(hwnd, 1, 1000, None)
-            if i == 0:
-                user32.SetTimer(hwnd, 2, 500, None)  # kursor po prostoyu + fokus
             _hwnds.append(hwnd)
         LOG.info("created %d overlay window(s)", len(_hwnds))
 
@@ -825,6 +823,8 @@ if sys.platform == "win32":
             ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
         )
         LOG.info("SetThreadExecutionState -> %s", sees)
+        # курсор сразу скрыт во время работы программы
+        user32.ShowCursor(False)
 
         # belt-and-suspenders: emit a tiny (invisible) mouse move every 30s so the
         # OS and any monitor hardware idle timer never trip during long idle.
