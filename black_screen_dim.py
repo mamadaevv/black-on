@@ -741,25 +741,27 @@ if sys.platform == "win32":
             monitors = [((0, 0, w, h), (0, 0, w, h), True)]
         _monitors = monitors
 
-        # По умолчанию закрываем чёрным монитор ЦЕЛИКОМ (rcMonitor), как раньше;
-        # с флагом --keep-taskbar — только rcWork, оставляя полосу панели задач
-        # видимой и доступной для мыши.
-        if KEEP_TASKBAR:
-            rects = [w_rect if _rect_area(w_rect) > 0 else m_rect
-                     for (m_rect, w_rect, _p) in monitors]
-            _escape_band = any(rects[i] != monitors[i][0] for i in range(len(rects)))
-        else:
-            rects = [m_rect for (m_rect, _w, _p) in monitors]
+        # Окна рисуются на ВЁСЬ монитор (rcMonitor). rcWork используется только
+        # для вычисления «полосы спасения»: если панель задач видна и не авто-скрыта,
+        # она остаётся доступной для клика (и курсор не блокируется в её полосе).
+        # WS_EX_APPWINDOW/WS_SYSMENU первого окна нужны для кнопки в панели задач;
+        # они влияют только на rcWork, поэтому для рисования всегда берём rcMonitor.
+        rects = [m_rect for (m_rect, _w, _p) in monitors]
+
+        if not KEEP_TASKBAR:
             _escape_band = False
-        if KEEP_TASKBAR and not _escape_band:
-            # Панель задач авто-скрыта (rcWork == rcMonitor) — резервируем
-            # полосу снизу на основном мониторе, иначе мышь заблокирована везде.
-            idx = next((i for i, mi in enumerate(monitors) if mi[2]), 0)
-            l, t, r, b = rects[idx]
-            rects[idx] = (l, t, r, max(t + 1, b - TASKBAR_FALLBACK_PX))
-            _escape_band = True
-            LOG.info("taskbar band not detected; reserved %d px on monitor %d",
-                     TASKBAR_FALLBACK_PX, idx)
+        else:
+            # полоса спасения = видимая часть панели задач (rcWork != rcMonitor)
+            _escape_band = any(r != m for (r, m) in zip(rects, monitors))
+            if not _escape_band:
+                # Панель задач авто-скрыта (rcWork == rcMonitor) — резервируем
+                # полосу снизу на основном мониторе, иначе мышь заблокирована везде.
+                idx = next((i for i, mi in enumerate(monitors) if mi[2]), 0)
+                l, t, r, b = m_rect
+                rects[idx] = (l, t, r, max(t + 1, b - TASKBAR_FALLBACK_PX))
+                _escape_band = True
+                LOG.info("taskbar band not detected; reserved %d px on monitor %d",
+                         TASKBAR_FALLBACK_PX, idx)
         LOG.info("overlay rects: %s (escape band: %s)", rects, _escape_band)
 
         wndproc = WNDPROC(_wndproc)
