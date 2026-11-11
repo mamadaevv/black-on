@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+venv/
+.env
+.venv/
+
+# PyInstaller
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Logs
+black_screen_dim.log
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
