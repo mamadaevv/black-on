@@ -1,0 +1,4 @@
+# Windows-only runtime dependency.
+# The black overlay uses the Win32 API directly via ctypes (standard library),
+# so pygame is no longer required.
+screen-brightness-control>=0.22.0
