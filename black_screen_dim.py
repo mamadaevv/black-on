@@ -41,6 +41,28 @@ CURSOR_IDLE_SEC = 2.0
 
 
 # --------------------------------------------------------------------------
+# Keyboard hook: name a virtual-key code for log messages
+# --------------------------------------------------------------------------
+def _key_name(vk: int, scan: int) -> str:
+    names = {
+        0x08: "BACK", 0x09: "TAB", 0x0D: "ENTER", 0x1B: "ESC", 0x20: "SPACE",
+        0x25: "LEFT", 0x26: "UP", 0x27: "RIGHT", 0x28: "DOWN",
+        0x5B: "LWIN", 0x5C: "RWIN", 0x5D: "APP", 0x70: "F1", 0x71: "F2",
+        0x72: "F3", 0x73: "F4", 0x74: "F5", 0x75: "F6", 0x76: "F7", 0x77: "F8",
+        0x78: "F9", 0x79: "F10", 0x7A: "F11", 0x7B: "F12", 0x12: "LMENU",
+        0x13: "CAPITAL", 0x14: "CAPS LOCK", 0x10: "SHIFT", 0x21: "PRIOR",
+    }
+    name = names.get(vk)
+    if name:
+        return name
+    if 0x30 <= vk <= 0x39:
+        return f"NUM{vk - 0x30}"
+    if 0x41 <= vk <= 0x5A:
+        return f"A{chr(vk)}"
+    return f"VK{vk:02X}"
+
+
+# --------------------------------------------------------------------------
 # Logging
 # --------------------------------------------------------------------------
 def setup_logging():
@@ -572,10 +594,11 @@ if sys.platform == "win32":
         if shown == _cursor_shown:
             return
         try:
-            user32.ShowCursor(bool(shown))
+            ret = user32.ShowCursor(bool(shown))
             _cursor_shown = shown
-        except Exception:
-            pass
+            LOG.info("_set_cursor(%s) -> ShowCursor returned %d", shown, ret)
+        except Exception as e:
+            LOG.warning("_set_cursor error: %r", e)
 
     def _cursor_idle_check():
         """Курсор виден, пока мышь двигают; прячем через CURSOR_IDLE_SEC простоя.
@@ -674,28 +697,13 @@ if sys.platform == "win32":
         global _alt_down
         if nCode >= 0:
             kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
-            vk = kb.vkCode
-            # Alt отслеживаем сами: системный флаг LLKHF_ALTDOWN может не
-            # выставиться, если сам Alt мы заблокировали хуком
-            if vk in (VK_MENU, VK_LMENU, VK_RMENU):
-                if wParam in (WM_KEYUP_LL, WM_SYSKEYUP_LL):
-                    _alt_down = False
-                else:
-                    _alt_down = True
-                return 1
-            # клавиша Windows — всегда пропускаем (Пуск, Win+R, Win+Tab, ...)
-            if vk in (VK_LWIN, VK_RWIN):
-                return user32.CallNextHookEx(_hook_id, nCode, wParam, lParam)
-            if vk == VK_ESCAPE and wParam == WM_KEYDOWN_LL:
-                LOG.info("ESC pressed -> exit")
-                user32.PostQuitMessage(0)
-            elif vk == VK_F4 and (_alt_down or (kb.flags & LLKHF_ALTDOWN)):
-                # Alt+F4 — экстренный выход, даже если ESC не сработал.
-                # Клавишу отдаём системе, но сами завершаемся.
-                LOG.info("Alt+F4 pressed -> exit")
+            # Любая нажатая клавиша (или отпускание) = немедленный выход из режима
+            # блокировки: убираем чёрный экран и отпускаем ввод системе.
+            if wParam in (WM_KEYDOWN_LL, WM_SYSKEYDOWN_LL, WM_KEYUP_LL, WM_SYSKEYUP_LL):
+                keyname = _key_name(kb.vkCode, kb.scanCode)
+                LOG.info("%s pressed -> exit", keyname)
                 user32.PostQuitMessage(0)
                 return user32.CallNextHookEx(_hook_id, nCode, wParam, lParam)
-            return 1  # block ALL keyboard input while the overlay is up
         return user32.CallNextHookEx(_hook_id, nCode, wParam, lParam)
 
     _mouse_hook_id = None
@@ -713,11 +721,20 @@ if sys.platform == "win32":
             if _input_allowed(ms.pt.x, ms.pt.y):
                 _set_cursor(True)
                 return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
-            # курсор показываем, пока мышь двигают; спрячет таймер простоя
-            _last_mouse_move = time.time()
-            _set_cursor(True)
-            return 1
-        return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
+            # движение мыши: сбрасываем таймер простоя и показываем курсор;
+            # само движение чёрный экран не убирает.
+            if wParam in (WM_MOUSEMOVE, WM_NCMOUSEMOVE):
+                _last_mouse_move = time.time()
+                _set_cursor(True)
+                return 1  # движение блокируем, но чёрный экран не снимаем
+            # клик мыши = немедленный выход (любая кнопка или колесо)
+            if wParam in (WM_LBUTTONDOWN, WM_LBUTTONDBLCLK, WM_RBUTTONDOWN,
+                          WM_MBUTTONDOWN, WM_XBUTTONDOWN, WM_MOUSEWHEEL,
+                          WM_MOUSEHWHEEL):
+                LOG.info("mouse click -> exit")
+                user32.PostQuitMessage(0)
+                return user32.CallNextHookEx(_mouse_hook_id, nCode, wParam, lParam)
+            return 1  # всё остальное блокируем
 
     def run_overlay():
         global _hwnds, _hook_id, _mouse_hook_id, _monitors, _escape_band
