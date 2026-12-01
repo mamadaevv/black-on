@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Black ON затемняет все мониторы Windows до чёрного одним запуском приложения.">
+    <title>Black ON — мгновенное затемнение экрана для Windows</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Перейти к содержимому</a>
+    <header class="header">
+      <nav class="nav shell" aria-label="Основная навигация">
+        <a class="brand" href="#top" aria-label="Black ON, к началу">
+          <img src="assets/icon.png" alt="" width="40" height="40">
+          <span>Black ON</span>
+        </a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">
+          <span class="sr-only">Открыть меню</span>
+          <span aria-hidden="true"></span>
+        </button>
+        <div class="nav-links" id="nav-links">
+          <a href="#features">Возможности</a>
+          <a href="#download">Загрузка</a>
+          <a href="#usage">Управление</a>
+        </div>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero shell" id="top">
+        <div class="hero-copy">
+          <p class="eyebrow">Приложение для Windows</p>
+          <h1>Черный экран.<br><span>Одним запуском.</span></h1>
+          <p class="lede">Black ON закрывает все мониторы чёрным безрамочным наложением и снижает яркость до нуля там, где аппарат поддерживает управление яркостью.</p>
+          <div class="hero-actions" id="download">
+            <a class="button button-primary" href="assets/Black%20Screen%20Dim.exe" download>
+              Скачать EXE
+            </a>
+            <a class="button button-secondary" href="#usage">Как использовать</a>
+          </div>
+        </div>
+
+        <div class="screen-demo" aria-label="Пример затемнённого экрана">
+          <div class="screen-demo-top">
+            <span class="demo-dot"></span>
+            <span class="demo-dot"></span>
+            <span class="demo-dot"></span>
+          </div>
+          <div class="screen-demo-content">
+            <div class="power-ring" aria-hidden="true"></div>
+            <p>Затемнение включено</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="features shell" id="features" aria-labelledby="features-title">
+        <div class="section-heading">
+          <p class="eyebrow">Что делает приложение</p>
+          <h2 id="features-title">Только то, что нужно для затемнения</h2>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <span class="feature-number">01</span>
+            <h3>Все мониторы</h3>
+            <p>Создаёт чёрное наложение для каждого найденного монитора, включая мониторы виртуального рабочего стола.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-number">02</span>
+            <h3>Яркость до нуля</h3>
+            <p>Пытается сохранить и установить исходную яркость через native DDC/CI или системный контроль монитора.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-number">03</span>
+            <h3>Быстрый выход</h3>
+            <p>Любая клавиша завершает режим; яркость и курсор возвращаются в исходное состояние.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="usage shell" id="usage" aria-labelledby="usage-title">
+        <div class="usage-panel">
+          <div>
+            <p class="eyebrow">Управление</p>
+            <h2 id="usage-title">Включить и выключить</h2>
+          </div>
+          <ol class="steps">
+            <li>
+              <span>1</span>
+              <div>
+                <h3>Запустите приложение</h3>
+                <p>Через EXE или Python с активированным окружением.</p>
+              </div>
+            </li>
+            <li>
+              <span>2</span>
+              <div>
+                <h3>Экран погаснет</h3>
+                <p>Ввод с мыши блокируется, а курсор скрывается.</p>
+              </div>
+            </li>
+            <li>
+              <span>3</span>
+              <div>
+                <h3>Нажмите любую клавишу</h3>
+                <p>Наложение снимется, а прежняя яркость и курсор восстановятся.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="install shell" aria-labelledby="install-title">
+        <div class="section-heading">
+          <p class="eyebrow">Начало работы</p>
+          <h2 id="install-title">Загрузить или собрать</h2>
+        </div>
+        <div class="install-grid">
+          <article>
+            <h3>Готовая сборка</h3>
+            <p>Используйте <code>dist/Black Screen Dim/Black Screen Dim.exe</code>, если сборка уже есть в репозитории.</p>
+          </article>
+          <article>
+            <h3>Запуск из исходников</h3>
+            <pre><code>python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+python black_screen_dim.py</code></pre>
+          </article>
+          <article>
+            <h3>Сборка EXE</h3>
+            <pre><code>pip install pyinstaller
+pyinstaller "Black Screen Dim.spec"</code></pre>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="shell footer-inner">
+        <a class="brand" href="#top">
+          <img src="assets/icon.png" alt="" width="32" height="32">
+          <span>Black ON</span>
+        </a>
+        <p>Black Screen Dim для Windows</p>
+      </div>
+    </footer>
+
+    <script src="script.js"></script>
+  </body>
+</html>

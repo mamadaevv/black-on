@@ -1,19 +1,12 @@
-"""Black Screen Dim — гасит все мониторы чёрным безрамочным окном (Windows).
+"""Black Screen Dim — чёрное полноэкранное наложение для Windows.
 
-Для КАЖДОГО подключённого монитора создаётся отдельное borderless topmost окно.
-Закрывается только рабочая область монитора (rcWork), поэтому панель задач
-остаётся видимой — на ней кнопка программы и иконка в трее.
-Яркость гасится и восстанавливается на ВСЕХ мониторах.
+Создаёт отдельное окно на каждом мониторе и пытается уменьшить яркость через
+DDC/CI или WMI, восстанавливая сохранённые значения при штатном выходе.
+По умолчанию накрывает мониторы целиком; --keep-taskbar оставляет рабочие
+области Windows вне окон, чтобы панель задач оставалась видимой.
 
-Экстренный выход (любой из способов):
-  * ESC — глобально, через low-level keyboard hook;
-  * Alt+F4 — тоже перехватывается хуком и завершает программу;
-  * кнопка на панели задач — клик = немедленный выход (или ПКМ -> «Закрыть»).
-Клавиша Windows всегда пропускается (Пуск, Win+R, Win+Tab и т.д.).
-Мышь блокируется везде, КРОМЕ полосы панели задач и открытых меню: там курсор
-снова видим, панель задач и трей доступны для клика.
-Флаг --cover-taskbar закрывает и панель задач (полный блэкаут, выход — ESC/Alt+F4).
-Подробный лог пишется в %TEMP%\\black_screen_dim.log.
+Любое событие клавиатуры запрашивает выход. События мыши блокируются, курсор
+скрывается на время работы. Подробный лог пишется в %TEMP%\\black_screen_dim.log.
 """
 
 import ctypes
@@ -31,8 +24,7 @@ _original_brightness = None
 LOG = logging.getLogger("black_screen_dim")
 
 # По умолчанию чёрные окна закрывают монитор целиком (включая панель задач).
-# Флаг --keep-taskbar оставляет незакрашенной полосу панели задач (тогда там
-# видны кнопка программы и трей, и мышь в этой полосе не блокируется).
+# Флаг --keep-taskbar ограничивает окна рабочей областью Windows.
 KEEP_TASKBAR = "--keep-taskbar" in sys.argv[1:]
 
 
@@ -713,28 +705,24 @@ if sys.platform == "win32":
             monitors = [((0, 0, w, h), (0, 0, w, h), True)]
         _monitors = monitors
 
-        # Окна рисуются на ВЁСЬ монитор (rcMonitor). rcWork используется только
-        # для вычисления «полосы спасения»: если панель задач видна и не авто-скрыта,
-        # она остаётся доступной для клика (и курсор не блокируется в её полосе).
-        # WS_EX_APPWINDOW/WS_SYSMENU первого окна нужны для кнопки в панели задач;
-        # они влияют только на rcWork, поэтому для рисования всегда берём rcMonitor.
-        rects = [m_rect for (m_rect, _w, _p) in monitors]
-
-        if not KEEP_TASKBAR:
-            _escape_band = False
-        else:
-            # полоса спасения = видимая часть панели задач (rcWork != rcMonitor)
-            _escape_band = any(r != m for (r, m) in zip(rects, monitors))
-            if not _escape_band:
-                # Панель задач авто-скрыта (rcWork == rcMonitor) — резервируем
-                # полосу снизу на основном мониторе, иначе мышь заблокирована везде.
+        if KEEP_TASKBAR:
+            rects = [work_rect for (_monitor_rect, work_rect, _primary) in monitors]
+            has_taskbar_band = any(
+                monitor_rect != work_rect
+                for monitor_rect, work_rect, _primary in monitors
+            )
+            if not has_taskbar_band:
+                # With auto-hidden taskbars, leave a small strip on the primary.
                 idx = next((i for i, mi in enumerate(monitors) if mi[2]), 0)
-                l, t, r, b = m_rect
-                rects[idx] = (l, t, r, max(t + 1, b - TASKBAR_FALLBACK_PX))
-                _escape_band = True
+                left, top, right, bottom = monitors[idx][0]
+                rects[idx] = (
+                    left, top, right, max(top + 1, bottom - TASKBAR_FALLBACK_PX)
+                )
                 LOG.info("taskbar band not detected; reserved %d px on monitor %d",
                          TASKBAR_FALLBACK_PX, idx)
-        LOG.info("overlay rects: %s (escape band: %s)", rects, _escape_band)
+        else:
+            rects = [monitor_rect for (monitor_rect, _work_rect, _primary) in monitors]
+        LOG.info("overlay rects: %s (keep taskbar: %s)", rects, KEEP_TASKBAR)
 
         wndproc = WNDPROC(_wndproc)
         cls_name = "BlackScreenDimCls"
@@ -835,6 +823,7 @@ if sys.platform == "win32":
         kernel32.SetThreadExecutionState(ES_CONTINUOUS)  # allow display sleep again
         for h in _hwnds:
             user32.DestroyWindow(h)
+        user32.ShowCursor(True)
         # корректно завершаем логирование, чтобы записать последние записи
         logging.shutdown()
 
